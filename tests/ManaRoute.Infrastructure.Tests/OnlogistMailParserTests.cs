@@ -44,5 +44,33 @@ namespace ManaRoute.Infrastructure.Tests
             daten.OnlogistId.ShouldBe("2565560");
             daten.Auftraggeber.ShouldBe("finn GmbH");
         }
+
+        [Theory]
+        [InlineData("mosolf_etzin (Gewerbegebiet Etzin 14669 Etzin Germany)", "14669", "Etzin")]
+        [InlineData("finn_station_cologne_porz (Josefstraße 12 51143 Köln Germany)", "51143", "Köln")]
+        [InlineData("Michels-Service// Frau Stangenberg (Augsburger Str. 36 86444 Affing-Mühlhausen Deutschland)", "86444", "Affing-Mühlhausen")]
+        [InlineData("irgendwas (Hauptstr. 5 60311 Frankfurt am Main Germany)", "60311", "Frankfurt am Main")]
+        public void StandortAusklammer_liefert_Plz_und_Ort(string text, string erwartetePlz, string erwarteterOrt)
+
+        {
+            
+            var ergebnis = OnlogistMailParser.StandortAusklammer(text);
+
+            var erfolg = ergebnis.ShouldBeOfType<StandortErgebnis.Erfolg>();
+            erfolg.Standort.Plz.ShouldBe(erwartetePlz);
+            erfolg.Standort.Ort.ShouldBe(erwarteterOrt);
+        }
+
+        [Theory]
+        [InlineData("irgendwas (Hauptstr. 5 Frankfurt am Main Germany)")]
+        [InlineData("Josefstraße 12 51143 Köln Germany")]                   
+        [InlineData("irgendwas (Hauptstr. 5 5114 Köln Germany)")]
+        public void StandortAusklammer_ohne_Plz_liefert_Fehler(string text)
+        {
+            var ergebnis = OnlogistMailParser.StandortAusklammer(text);
+            var fehler = ergebnis.ShouldBeOfType<StandortErgebnis.Fehler>();
+            fehler.Nachricht.ShouldContain(text);
+            
+        }
     }
 }

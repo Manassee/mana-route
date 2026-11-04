@@ -9,6 +9,10 @@ namespace ManaRoute.Infrastructure.Parsing
         [GeneratedRegex(@"^Benachrichtigung: Interessanter Auftrag \(ID-# (?<id>\d+)\) von (?<auftraggeber>.+)$")]
         private static partial Regex BetreffMuster();
 
+        [GeneratedRegex(@"\(.*?(?<plz>\d{5})\s+(?<ort>.+)\s+\S+\)")]
+        private static partial Regex AdressMuster();
+
+
         // Methode 1: zerlegt nur den Betreff
         internal static Betreffdaten? BetreffZerlegen(string betreff)
         {
@@ -32,5 +36,19 @@ namespace ManaRoute.Infrastructure.Parsing
 
             throw new NotImplementedException("Body-Parsing folgt");
         }
+
+        internal static StandortErgebnis StandortAusklammer(string plz)
+        {
+            var treffer = AdressMuster().Match(plz);
+            if (!treffer.Success)
+                return new StandortErgebnis.Fehler($"PLZ hat unerwartetes Format: '{plz}'");
+
+            return Standort.TryErstellen(
+                treffer.Groups["plz"].Value,
+                treffer.Groups["ort"].Value);
+        }
+
+       
+
     }
 }
