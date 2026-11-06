@@ -72,5 +72,34 @@ namespace ManaRoute.Infrastructure.Tests
             fehler.Nachricht.ShouldContain(text);
             
         }
+
+
+        [Fact]
+        public void AuftragsblockAuschneiden_entfernt_den_Weiterleitungskopf()
+        {
+            var body = """
+                        Von: info@onlogist.com <info@onlogist.com>
+                Betreff: Benachrichtigung: Interessanter Auftrag
+
+                Sehr geehrter ONLOGIST-User,
+
+                Von: "finn_station_cologne_porz (Josefstraße 12 51143 Köln Germany)"
+                """;
+            var block = OnlogistMailParser.AuftragsblockAusschneiden(body);
+
+            block.ShouldNotContain("info@onlogist.com");
+            block.ShouldContain("51143");
+            
+        }
+
+        [Fact]
+        public void AuftragsblockAuschneiden_ohne_Weiterleitungskopf_liefert_den_Originaltext()
+        {
+            var body = """
+                Von: "finn_station_cologne_porz (Josefstraße 12 51143 Köln Germany)"
+                """;
+            var block = OnlogistMailParser.AuftragsblockAusschneiden(body);
+            block.ShouldBe(body);
+        }
     }
 }

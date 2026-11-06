@@ -48,7 +48,19 @@ namespace ManaRoute.Infrastructure.Parsing
                 treffer.Groups["ort"].Value);
         }
 
-       
+
+        internal static string AuftragsblockAusschneiden(string body)
+        {
+            
+            var position = body.IndexOf("Sehr geehrter ONLOGIST-User,", StringComparison.OrdinalIgnoreCase);
+            
+            if (position < 0)
+                return body;
+            
+
+            return body[position..];
+        }
+
 
     }
 }
