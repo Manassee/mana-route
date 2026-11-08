@@ -61,6 +61,16 @@ namespace ManaRoute.Infrastructure.Parsing
             return body[position..];
         }
 
+        internal static StandortErgebnis StandortAusFeld(string block, string feldname)
+        {
+            var zeilen = block.Split('\n');
+            var zeile = zeilen.FirstOrDefault(z => z.TrimStart().StartsWith(feldname + ":", StringComparison.OrdinalIgnoreCase));
+            if(zeile is null)
+                return new StandortErgebnis.Fehler($"Feld '{feldname}' nicht gefunden");
+
+            return StandortAusklammer(zeile);
+        }
+
 
     }
 }

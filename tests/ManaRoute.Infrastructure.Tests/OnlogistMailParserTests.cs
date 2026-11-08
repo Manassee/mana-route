@@ -101,5 +101,47 @@ namespace ManaRoute.Infrastructure.Tests
             var block = OnlogistMailParser.AuftragsblockAusschneiden(body);
             block.ShouldBe(body);
         }
+
+        [Theory]
+        [InlineData("Von", "51143", "Köln")]
+        [InlineData("Nach", "44145", "Dortmund")]
+        public void StandortAusFeld_liefert_den_richtigen_Standort(string feldname, string erwartetePlz, string erwarteterOrt)
+        {
+            var block = """
+                Sehr geehrter ONLOGIST-User,
+
+                Auftraggeber: "finn GmbH"
+
+                Von: "finn_station_cologne_porz (Josefstraße 12 51143 Köln Germany)"
+
+                Nach: "akb_dortmund (Dammstraße 25 44145 Dortmund Germany)"
+                """;
+
+            var ergebnis = OnlogistMailParser.StandortAusFeld(block, feldname);
+
+            var erfolg = ergebnis.ShouldBeOfType<StandortErgebnis.Erfolg>();
+            erfolg.Standort.Plz.ShouldBe(erwartetePlz);
+            erfolg.Standort.Ort.ShouldBe(erwarteterOrt);
+        }
+
+        [Theory]
+        [InlineData("Absender")]
+        [InlineData("Empfänger")]
+        public void StandortAusFeld_ohne_passendes_Feld_liefert_Fehler(string feldname)
+        {
+            var block = """
+                Sehr geehrter ONLOGIST-User,
+
+                Auftraggeber: "finn GmbH"
+
+                Von: "finn_station_cologne_porz (Josefstraße 12 51143 Köln Germany)"
+
+                Nach: "akb_dortmund (Dammstraße 25 44145 Dortmund Germany)"
+                """;
+            var ergebnis = OnlogistMailParser.StandortAusFeld(block, feldname);
+            var fehler = ergebnis.ShouldBeOfType<StandortErgebnis.Fehler>();
+            fehler.Nachricht.ShouldContain(feldname);
+        }
     }
+
 }
