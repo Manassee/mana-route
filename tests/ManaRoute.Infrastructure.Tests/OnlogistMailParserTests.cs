@@ -9,6 +9,37 @@ namespace ManaRoute.Infrastructure.Tests
     {
         private readonly OnlogistMailParser _parser = new();
 
+        private const string VollstaendigerBody = """
+    Von: info@onlogist.com <info@onlogist.com>
+    Gesendet: Montag, 14. September 2026 12:43:10
+    Betreff: Benachrichtigung: Interessanter Auftrag (ID-# 2565560) von finn GmbH
+
+    Service Informationen ONLOGIST
+
+    Sehr geehrter ONLOGIST-User,
+
+    das System hat einen Treffer basierend auf den individuellen E-Mail-Benachrichtigungseinstellungen gefunden:
+
+    Auftraggeber: "finn GmbH"
+
+    ID-#: "2565560"
+
+    Von: "finn_station_cologne_porz (Josefstraße 12 51143 Köln Germany)"
+
+    Nach: "akb_dortmund (Dammstraße 25 44145 Dortmund Germany)"
+
+    Früheste Abholzeit: "Mi. 16.09.2026 um 10:00 Uhr - 11:00"
+
+    Spätester Lieferzeitpunkt: "Mi. 16.09.2026 um 11:13 Uhr - 17:00"
+
+    Aktueller Preis: 60,11 € EUR
+
+    Diese Nachricht ist KEINE Auftragsbestätigung!
+    """;
+
+        private const string GueltigerBetreff =
+            "Benachrichtigung: Interessanter Auftrag (ID-# 2565560) von finn GmbH";
+
         [Fact]
         public void Mail_ohne_passenden_Betreff_ist_keine_Auftragsmail()
         {
@@ -202,6 +233,77 @@ namespace ManaRoute.Infrastructure.Tests
             var block = "Früheste Abholzeit: \"demnächst mal\"";
 
             OnlogistMailParser.ZeitpunktAusFeld(block, "Früheste Abholzeit").ShouldBeNull();
+        }
+
+        [Fact]
+        public void Parse_liefert_vollstaendigen_Auftrag()
+        {
+            var empfangen = new DateTimeOffset(2026, 9, 14, 12, 43, 10, TimeSpan.FromHours(2));
+            var mail = new EingehendeMail(GueltigerBetreff, VollstaendigerBody, empfangen);
+
+            var ergebnis = _parser.Parse(mail);
+
+            var auftrag = ergebnis.ShouldBeOfType<ParseErgebnis.Erfolg>().Auftrag;
+
+            auftrag.OnlogistId.ShouldBe("2565560");
+            auftrag.Auftraggeber.ShouldBe("finn GmbH");
+            auftrag.Abholort.Plz.ShouldBe("51143");
+            auftrag.Abholort.Ort.ShouldBe("Köln");
+            auftrag.Zielort.Plz.ShouldBe("44145");
+            auftrag.Zielort.Ort.ShouldBe("Dortmund");
+            auftrag.AbholungAb.ShouldBe(new DateTime(2026, 9, 16, 10, 0, 0));
+            auftrag.LieferungBis.ShouldBe(new DateTime(2026, 9, 16, 11, 13, 0));
+            auftrag.Preis.ShouldBe(60.11m);
+            auftrag.Eingegangen.ShouldBe(empfangen);
+        }
+
+
+        [Fact]
+        public void Parse_nimmt_die_Auftragsadresse_nicht_die_der_Weiterleitung()
+        {
+            var mail = new EingehendeMail(GueltigerBetreff, VollstaendigerBody, DateTimeOffset.Now);
+
+            var auftrag = _parser.Parse(mail).ShouldBeOfType<ParseErgebnis.Erfolg>().Auftrag;
+
+            auftrag.Abholort.Ort.ShouldBe("Köln");
+        }
+
+
+        [Fact]
+        public void Parse_ohne_Zielort_meldet_den_Zielort()
+        {
+            var body = VollstaendigerBody.Replace("Nach:", "Irgendwas:");
+            var mail = new EingehendeMail(GueltigerBetreff, body, DateTimeOffset.Now);
+
+            var unlesbar = _parser.Parse(mail).ShouldBeOfType<ParseErgebnis.Unlesbar>();
+
+            unlesbar.Grund.ShouldContain("Nach");
+        }
+
+        [Fact]
+        public void Parse_mit_unlesbarem_Abholort_meldet_den_Abholort()
+        {
+            var body = VollstaendigerBody.Replace(
+                "Von: \"finn_station_cologne_porz (Josefstraße 12 51143 Köln Germany)\"",
+                "Von: \"kaputte Angabe ohne Klammer\"");
+            var mail = new EingehendeMail(GueltigerBetreff, body, DateTimeOffset.Now);
+
+            var unlesbar = _parser.Parse(mail).ShouldBeOfType<ParseErgebnis.Unlesbar>();
+
+            unlesbar.Grund.ShouldContain("Von");
+        }
+
+
+        [Fact]
+        public void Parse_ohne_Preis_liefert_trotzdem_einen_Auftrag()
+        {
+            var body = VollstaendigerBody.Replace("Aktueller Preis: 60,11 € EUR", "");
+            var mail = new EingehendeMail(GueltigerBetreff, body, DateTimeOffset.Now);
+
+            var auftrag = _parser.Parse(mail).ShouldBeOfType<ParseErgebnis.Erfolg>().Auftrag;
+
+            auftrag.Preis.ShouldBeNull();
+            auftrag.Abholort.Ort.ShouldBe("Köln");
         }
 
 

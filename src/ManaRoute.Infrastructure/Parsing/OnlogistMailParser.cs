@@ -31,7 +31,39 @@ namespace ManaRoute.Infrastructure.Parsing
             if (betreffdaten is null)
                 return new ParseErgebnis.KeineAuftragsmail();
 
-            throw new NotImplementedException("Body-Parsing folgt");
+            var block = AuftragsblockAusschneiden(mail.TextBody);
+
+            var abholErgebnis = StandortAusFeld(block, "Von");
+
+            if (abholErgebnis is not StandortErgebnis.Erfolg abhol)
+                return Unlesbar("Von", abholErgebnis);
+
+            var zielErgebnis = StandortAusFeld(block, "Nach");
+
+            if (zielErgebnis is not StandortErgebnis.Erfolg ziel)
+                return Unlesbar("Nach", zielErgebnis);
+
+            var auftrag = new Auftrag(
+                betreffdaten.OnlogistId,
+                betreffdaten.Auftraggeber,
+                abhol.Standort,
+                ziel.Standort,
+                ZeitpunktAusFeld(block, "Früheste Abholzeit"),
+                ZeitpunktAusFeld(block, "Spätester Lieferzeitpunkt"),
+                PreisAusBlock(block),
+                mail.Empfangen);
+
+            return new ParseErgebnis.Erfolg(auftrag);
+        }
+
+
+        private static ParseErgebnis.Unlesbar Unlesbar(string feldname, StandortErgebnis ergebnis)
+        {
+            var grund = ergebnis is StandortErgebnis.Fehler fehler
+                ? fehler.Nachricht
+                : "unbekannter Fehler";
+
+            return new ParseErgebnis.Unlesbar($"Feld '{feldname}': {grund}");
         }
 
         /// <summary>Holt ID und Auftraggeber aus der Betreffzeile. Null, wenn es keine Auftragsmail ist.</summary>
