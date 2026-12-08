@@ -1,19 +1,40 @@
-﻿
-using ManaRoute.Application.Abstractions;
+﻿using ManaRoute.Application.Abstractions;
 using ManaRoute.Domain;
+using System.Globalization;
 using System.Text.RegularExpressions;
+
 namespace ManaRoute.Infrastructure.Parsing
 {
     public sealed partial class OnlogistMailParser : IAuftragsmailParser
     {
+        private const string Begruessung = "Sehr geehrter ONLOGIST-User,";
+
+        private static readonly CultureInfo Deutsch = CultureInfo.GetCultureInfo("de-DE");
+
         [GeneratedRegex(@"^Benachrichtigung: Interessanter Auftrag \(ID-# (?<id>\d+)\) von (?<auftraggeber>.+)$")]
         private static partial Regex BetreffMuster();
 
         [GeneratedRegex(@"\(.*?(?<plz>\d{5})\s+(?<ort>.+)\s+\S+\)")]
         private static partial Regex AdressMuster();
 
+        [GeneratedRegex(@"Aktueller Preis:\s*(?<preis>[\d.,]+)")]
+        private static partial Regex PreisMuster();
 
-        // Methode 1: zerlegt nur den Betreff
+        [GeneratedRegex(@"(?<datum>\d{2}\.\d{2}\.\d{4})\s+um\s+(?<zeit>\d{2}:\d{2})")]
+        private static partial Regex ZeitpunktMuster();
+
+        /// <summary>Einstiegspunkt: wandelt eine eingehende Mail in einen Auftrag um.</summary>
+        public ParseErgebnis Parse(EingehendeMail mail)
+        {
+            var betreffdaten = BetreffZerlegen(mail.Betreff);
+
+            if (betreffdaten is null)
+                return new ParseErgebnis.KeineAuftragsmail();
+
+            throw new NotImplementedException("Body-Parsing folgt");
+        }
+
+        /// <summary>Holt ID und Auftraggeber aus der Betreffzeile. Null, wenn es keine Auftragsmail ist.</summary>
         internal static Betreffdaten? BetreffZerlegen(string betreff)
         {
             var treffer = BetreffMuster().Match(betreff);
@@ -26,51 +47,84 @@ namespace ManaRoute.Infrastructure.Parsing
                 treffer.Groups["auftraggeber"].Value);
         }
 
-        // Methode 2: der eigentliche Einstiegspunkt
-        public ParseErgebnis Parse(EingehendeMail mail)
+        /// <summary>Schneidet den Weiterleitungskopf ab. Ohne Begrüßung bleibt der Text unverändert.</summary>
+        internal static string AuftragsblockAusschneiden(string body)
         {
-            var betreffdaten = BetreffZerlegen(mail.Betreff);
+            var position = body.IndexOf(Begruessung, StringComparison.OrdinalIgnoreCase);
 
-            if (betreffdaten is null)
-                return new ParseErgebnis.KeineAuftragsmail();
-
-            throw new NotImplementedException("Body-Parsing folgt");
+            return position < 0 ? body : body[position..];
         }
 
-        internal static StandortErgebnis StandortAusklammer(string plz)
+        /// <summary>Sucht die Zeile zum Feldnamen (z. B. "Von") und liest deren Adresse aus.</summary>
+        internal static StandortErgebnis StandortAusFeld(string block, string feldname)
         {
-            var treffer = AdressMuster().Match(plz);
+            var zeile = ZeileZuFeld(block, feldname);
+
+            if (zeile is null)
+                return new StandortErgebnis.Fehler($"Feld '{feldname}' nicht gefunden");
+
+            return StandortAusklammer(zeile);
+        }
+
+        /// <summary>Liest PLZ und Ort aus der Klammer einer Adresszeile.</summary>
+        internal static StandortErgebnis StandortAusklammer(string text)
+        {
+            var treffer = AdressMuster().Match(text);
+
             if (!treffer.Success)
-                return new StandortErgebnis.Fehler($"PLZ hat unerwartetes Format: '{plz}'");
+                return new StandortErgebnis.Fehler($"Adresse nicht erkannt in: '{Kuerzen(text)}'");
 
             return Standort.TryErstellen(
                 treffer.Groups["plz"].Value,
                 treffer.Groups["ort"].Value);
         }
 
-
-        internal static string AuftragsblockAusschneiden(string body)
+        /// <summary>Liest den Preis aus dem Block. Null, wenn keiner gefunden oder lesbar ist.</summary>
+        internal static decimal? PreisAusBlock(string block)
         {
-            
-            var position = body.IndexOf("Sehr geehrter ONLOGIST-User,", StringComparison.OrdinalIgnoreCase);
-            
-            if (position < 0)
-                return body;
-            
+            var treffer = PreisMuster().Match(block);
 
-            return body[position..];
+            if (!treffer.Success)
+                return null;
+
+            return decimal.TryParse(treffer.Groups["preis"].Value, NumberStyles.Number, Deutsch, out var preis)
+                ? preis
+                : null;
         }
 
-        internal static StandortErgebnis StandortAusFeld(string block, string feldname)
-        {
-            var zeilen = block.Split('\n');
-            var zeile = zeilen.FirstOrDefault(z => z.TrimStart().StartsWith(feldname + ":", StringComparison.OrdinalIgnoreCase));
-            if(zeile is null)
-                return new StandortErgebnis.Fehler($"Feld '{feldname}' nicht gefunden");
+        private static string Kuerzen(string text) =>
+            text.Length > 80 ? text[..80] : text;
 
-            return StandortAusklammer(zeile);
+
+        internal static DateTime? ZeitpunktAusFeld(string block, string feldname)
+        {
+            var zeile = ZeileZuFeld(block, feldname);
+
+            if (zeile is null)
+                return null;
+
+            var treffer = ZeitpunktMuster().Match(zeile);
+
+            if (!treffer.Success)
+                return null;
+
+            return DateTime.TryParseExact(
+                $"{treffer.Groups["datum"].Value} {treffer.Groups["zeit"].Value}",
+                "dd.MM.yyyy HH:mm",
+                Deutsch,
+                DateTimeStyles.None,
+                out var zeitpunkt)
+                    ? zeitpunkt
+                    : null;
         }
 
+        private static string? ZeileZuFeld(string block, string feldname)
+        {
+            var praefix = feldname + ":";
 
+            return block
+                .Split('\n')
+                .FirstOrDefault(z => z.TrimStart().StartsWith(praefix, StringComparison.OrdinalIgnoreCase));
+        }
     }
 }

@@ -142,6 +142,69 @@ namespace ManaRoute.Infrastructure.Tests
             var fehler = ergebnis.ShouldBeOfType<StandortErgebnis.Fehler>();
             fehler.Nachricht.ShouldContain(feldname);
         }
+
+
+        [Theory]
+        [InlineData("Aktueller Preis: 60,11 € EUR", 60.11)]
+        [InlineData("Aktueller Preis: 100,00 € EUR", 100.00)]
+        public void PreisAusBlock_liefert_den_Betrag(string block, decimal erwartet)
+        {
+            var preis = OnlogistMailParser.PreisAusBlock(block);
+            preis.ShouldBe(erwartet);
+        }
+
+        [Fact]
+        public void PreisAusBlock_ohne_Preis_liefert_Fehler()
+        {
+            var block = """
+                Sehr ´geehrter ONLOGIST-User,
+
+                Von: "irgendwas (Münchener Straße 5 80331 München Germany)"
+                """;
+            OnlogistMailParser.PreisAusBlock(block).ShouldBeNull();
+        }
+
+        [Theory]
+        // Fenster , Ende nur als Uhrzeit
+        [InlineData("Früheste Abholzeit: \"Do. 17.09.2026 um 08:00 Uhr - 11:00\"",
+            "Früheste Abholzeit", 2026, 9, 17, 8, 0)]
+        // ohne Fenster, mit Präfix
+        [InlineData("Früheste Abholzeit: \"frühestens Di. 15.09.2026 um 10:00 Uhr\"",
+            "Früheste Abholzeit", 2026, 9, 15, 10, 0)]
+        // Fenster über zwei Tage - die ERSTE Angabe zählt
+        [InlineData("Spätester Lieferzeitpunkt: \"Do. 17.09.2026 um 08:00 Uhr - Fr. 18.09.2026 um 10:00 Uhr\"",
+            "Spätester Lieferzeitpunkt", 2026, 9, 17, 8, 0)]
+        [InlineData("Spätester Lieferzeitpunkt: \"spätestens Mo. 14.09.2026 um 16:00 Uhr\"",
+            "Spätester Lieferzeitpunkt", 2026, 9, 14, 16, 0)]
+        public void ZeitpunktAusFeld_liefert_erstes_Datum_mit_Uhrzeit(
+            string block, string feldname, int jahr,
+            int monat, int tag, int stunde, int minute)
+        {
+            var zeitpunkt = OnlogistMailParser.ZeitpunktAusFeld(block, feldname);
+            zeitpunkt.ShouldBe(new DateTime(jahr, monat, tag, stunde, minute, 0));
+        }
+
+        [Fact]
+        public void ZeitpunktAusFeld_ohne_passendes_Feld_liefert_null()
+        {
+            var block = """
+        Sehr geehrter ONLOGIST-User,
+
+        Aktueller Preis: 60,11 € EUR
+        """;
+
+            OnlogistMailParser.ZeitpunktAusFeld(block, "Früheste Abholzeit").ShouldBeNull();
+        }
+
+        [Fact]
+        public void ZeitpunktAusFeld_mit_unlesbarem_Datum_liefert_null()
+        {
+            var block = "Früheste Abholzeit: \"demnächst mal\"";
+
+            OnlogistMailParser.ZeitpunktAusFeld(block, "Früheste Abholzeit").ShouldBeNull();
+        }
+
+
     }
 
 }
